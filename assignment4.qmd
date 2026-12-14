@@ -1,6 +1,6 @@
 ---
 title: "Assignment 4 – Regional verdiskaping i EU"
-author: "Jarle Krakk"
+author: "Jarle Krakk, Mats Lorentsen, Bruvik"
 format: html
 lang: nb
 ---
@@ -21,3 +21,423 @@ library(zoo)
 ```
 
 ------------------------------------------------------------------------
+
+## Oppgave 1–4 – Datainnhenting fra Eurostat
+
+```{r}
+toc_txt <- restatapi::get_eurostat_toc(mode = "txt")
+head(toc_txt)
+```
+
+## Oppgave 3 – Finn GDP-data på NUTS3-nivå
+
+```{r}
+gdp_tabs <- toc_txt |>
+  filter(
+    str_detect(title, "[Gg][Dd][Pp]") &
+    str_detect(title, "[Nn][Uu][Tt][Ss]\\s*3")
+  ) |>
+  select(title, code)
+
+gdp_tabs
+```
+
+
+```{r}
+dsd_gdp <- restatapi::get_eurostat_dsd("nama_10r_3gdp")
+
+dsd_gdp |>
+  filter(concept %in% c("freq", "unit")) |>
+  select(concept, code, name)
+```
+
+
+```{r}
+# Hent GDP-data på NUTS3-nivå for 2000–2024
+gdp <- restatapi::get_eurostat_data(
+  id = "nama_10r_3gdp",
+  filters = list(
+    nuts_level = "3",
+    unit = "MIO_PPS_EU27_2020"
+  ),
+  exact_match = FALSE,
+  date_filter = 2000:2024,
+  stringsAsFactors = FALSE
+) |>
+  mutate(
+    gdp_n3 = 1000000 * values
+  ) |>
+  select(-c(unit, values)) |>
+  filter(str_length(geo) == 5) |>
+  as_tibble()
+
+dim(gdp)
+head(gdp)
+```
+
+
+```{r}
+# Fjern ufordelte ZZZ-regioner
+gdp <- gdp |>
+  filter(!str_ends(geo, "ZZZ"))
+
+dim(gdp)
+```
+
+
+```{r}
+gdp |>
+  filter(str_starts(geo, "IE")) |>
+  group_by(geo) |>
+  summarise(
+    antall_aar = n(),
+    aar = paste(time, collapse = ", "),
+    .groups = "drop"
+  )
+```
+
+
+```{r}
+# Interpoler manglende GDP-verdier for Irland
+gdp <- gdp |>
+  mutate(time = as.integer(time)) |>
+  group_by(geo) |>
+  tidyr::complete(time = seq(min(time), max(time))) |>
+  arrange(geo, time) |>
+  mutate(
+    gdp_n3 = if (first(geo) %in% c("IE051", "IE053", "IE062", "IE063")) {
+      zoo::na.approx(gdp_n3, x = time, na.rm = FALSE)
+    } else {
+      gdp_n3
+    }
+  ) |>
+  ungroup()
+
+gdp |>
+  filter(str_starts(geo, "IE")) |>
+  count(geo, name = "antall_aar")
+```
+
+
+```{r}
+gdp |>
+  filter(str_starts(geo, "IE")) |>
+  group_by(geo) |>
+  summarise(
+    mangler = sum(is.na(gdp_n3)),
+    .groups = "drop"
+  )
+```
+
+
+```{r}
+gdp |>
+  mutate(land = str_sub(geo, 1, 2)) |>
+  group_by(land) |>
+  summarise(
+    siste_aar = max(time[!is.na(gdp_n3)]),
+    .groups = "drop"
+  ) |>
+  filter(siste_aar < 2024)
+```
+
+
+```{r}
+# Ekstrapoler manglende GDP-verdier frem til 2024
+gdp <- gdp |>
+  group_by(geo) |>
+  complete(time = seq(min(time), 2024)) |>
+  arrange(time, .by_group = TRUE) |>
+  group_modify(~ {
+    d <- .x
+    siste <- tail(which(!is.na(d$gdp_n3)), 2)
+
+    if (length(siste) == 2) {
+      a <- siste[1]
+      b <- siste[2]
+
+      vekst <- (d$gdp_n3[b] / d$gdp_n3[a]) ^
+        (1 / (d$time[b] - d$time[a]))
+
+      fremtid <- which(d$time > d$time[b] & is.na(d$gdp_n3))
+
+      d$gdp_n3[fremtid] <- d$gdp_n3[b] *
+        vekst ^ (d$time[fremtid] - d$time[b])
+    }
+
+    d
+  }) |>
+  ungroup()
+
+# Kontroller at alle land har data frem til 2024
+gdp |>
+  filter(time == 2024) |>
+  mutate(land = str_sub(geo, 1, 2)) |>
+  group_by(land) |>
+  summarise(
+    mangler = sum(is.na(gdp_n3)),
+    .groups = "drop"
+  )
+```
+
+
+```{r}
+gdp |>
+  filter(time == 2024) |>
+  summarise(
+    antall_regioner = n(),
+    manglende_verdier = sum(is.na(gdp_n3))
+  )
+```
+
+### Interpolering og ekstrapolering av GDP
+
+Manglende GDP-verdier for irske NUTS3-regioner ble estimert ved lineær interpolering mellom tilgjengelige observasjoner ved hjelp av `zoo::na.approx()`.
+
+For regioner som manglet GDP-data frem til 2024, ble de to siste tilgjengelige observasjonene brukt til å beregne en årlig vekstfaktor. Denne vekstfaktoren ble deretter benyttet til å ekstrapolere GDP frem til 2024. Metoden forutsetter at den siste observerte veksttakten fortsetter i perioden med manglende data. De ekstrapolerte verdiene er derfor estimater og ikke faktiske observasjoner.
+
+
+```{r}
+gdp |>
+  mutate(land = str_sub(geo, 1, 2)) |>
+  count(land, geo, name = "antall_aar") |>
+  group_by(land) |>
+  summarise(
+    min = min(antall_aar),
+    maks = max(antall_aar),
+    diff = maks - min,
+    .groups = "drop"
+  ) |>
+  print(n = 34)
+```
+
+
+## Oppgave 4 – Befolkningsdata
+
+```{r}
+dsd_pop <- restatapi::get_eurostat_dsd("nama_10r_3popgdp")
+
+dsd_pop |>
+  filter(concept %in% c("freq", "unit")) |>
+  select(concept, code, name)
+```
+
+
+```{r}
+# Hent befolkning på NUTS3-nivå, 2000–2024
+pop <- restatapi::get_eurostat_data(
+  id = "nama_10r_3popgdp",
+  filters = list(unit = "THS"),
+  exact_match = FALSE,
+  date_filter = 2000:2024,
+  stringsAsFactors = FALSE
+) |>
+  mutate(
+    pop_n3 = values * 1000,
+    time = as.integer(time)
+  ) |>
+  select(geo, time, pop_n3) |>
+  filter(str_length(geo) == 5) |>
+  as_tibble()
+
+dim(pop)
+head(pop)
+```
+
+
+```{r}
+pop |>
+  group_by(geo) |>
+  summarise(
+    antall_aar = n(),
+    forste_aar = min(time),
+    siste_aar = max(time),
+    .groups = "drop"
+  ) |>
+  summarise(
+    antall_regioner = n(),
+    min_antall_aar = min(antall_aar),
+    maks_antall_aar = max(antall_aar),
+    mangler_2024 = sum(siste_aar < 2024)
+  )
+```
+
+
+```{r}
+# Ekstrapoler befolkning til 2024
+pop <- pop |>
+  group_by(geo) |>
+  complete(time = seq(min(time), 2024)) |>
+  arrange(time, .by_group = TRUE) |>
+  group_modify(~ {
+    d <- .x
+    siste <- tail(which(!is.na(d$pop_n3)), 2)
+
+    if (length(siste) == 2) {
+      a <- siste[1]
+      b <- siste[2]
+
+      vekst <- (d$pop_n3[b] / d$pop_n3[a]) ^
+        (1 / (d$time[b] - d$time[a]))
+
+      fremtid <- which(d$time > d$time[b] & is.na(d$pop_n3))
+
+      d$pop_n3[fremtid] <- d$pop_n3[b] *
+        vekst ^ (d$time[fremtid] - d$time[b])
+    }
+
+    d
+  }) |>
+  ungroup()
+
+pop |>
+  filter(time == 2024) |>
+  summarise(
+    antall_regioner = n(),
+    manglende = sum(is.na(pop_n3))
+  )
+```
+
+
+```{r}
+pop |>
+  filter(time == 2024, is.na(pop_n3)) |>
+  select(geo, time, pop_n3)
+```
+
+
+```{r}
+# Oppgave 4.3 – Slå sammen GDP og befolkning
+gdp_pop <- gdp |>
+  left_join(pop, by = c("geo", "time"))
+
+dim(gdp_pop)
+head(gdp_pop)
+```
+
+
+```{r}
+eu_data <- gdp_pop |>
+  filter(!str_sub(geo, 3, 4) == "ZZ") |>
+  filter(!str_sub(geo, 1, 2) %in% c("CH", "NO", "NL", "PT", "ME")) |>
+  filter(geo != "FRY50") |>
+  filter(time >= 2000, time <= 2024) |>
+  mutate(gdp_pc_n3 = gdp_n3 / pop_n3)
+
+dim(eu_data)
+```
+
+
+```{r}
+eu_data |>
+  filter(time == 2024) |>
+  mutate(land = str_sub(geo, 1, 2)) |>
+  count(land, name = "antall_regioner") |>
+  print(n = 29)
+```
+
+
+```{r}
+eu_data <- eu_data |>
+  group_by(geo) |>
+  complete(time = 2000:2024) |>
+  ungroup() |>
+  mutate(
+    gdp_pc_n3 = if_else(
+      is.na(pop_n3) | pop_n3 == 0,
+      NA_real_,
+      gdp_n3 / pop_n3
+    )
+  )
+
+dim(eu_data)
+```
+
+
+```{r}
+eu_data <- eu_data |>
+  rename(n3 = geo) |>
+  mutate(
+    n2 = str_sub(n3, 1, 4),
+    n1 = str_sub(n3, 1, 3),
+    nc = str_sub(n3, 1, 2)
+  )
+
+head(eu_data)
+```
+
+
+```{r}
+eu_data <- eu_data |>
+  mutate(
+    pop_n3 = na_if(pop_n3, 0),
+    gdp_pc_n3 = gdp_n3 / pop_n3
+  )
+
+sum(is.na(eu_data$gdp_pc_n3))
+```
+
+
+```{r}
+eu_data |>
+  group_by(nc) |>
+  summarise(
+    antall_regioner = n_distinct(n3),
+    .groups = "drop"
+  ) |>
+  print(n = 29)
+```
+
+
+```{r}
+eu_data |>
+  summarise(
+    minimum = min(gdp_pc_n3, na.rm = TRUE),
+    maksimum = max(gdp_pc_n3, na.rm = TRUE),
+    manglende = sum(is.na(gdp_pc_n3))
+  )
+```
+
+
+```{r}
+eu_data <- eu_data |>
+  mutate(
+    nc_name = case_when(
+      nc == "AL" ~ "Albania",
+      nc == "AT" ~ "Austria",
+      nc == "BE" ~ "Belgium",
+      nc == "BG" ~ "Bulgaria",
+      nc == "CY" ~ "Cyprus",
+      nc == "CZ" ~ "Czechia",
+      nc == "DE" ~ "Germany",
+      nc == "DK" ~ "Denmark",
+      nc == "EE" ~ "Estonia",
+      nc == "EL" ~ "Greece",
+      nc == "ES" ~ "Spain",
+      nc == "FI" ~ "Finland",
+      nc == "FR" ~ "France",
+      nc == "HR" ~ "Croatia",
+      nc == "HU" ~ "Hungary",
+      nc == "IE" ~ "Ireland",
+      nc == "IT" ~ "Italy",
+      nc == "LT" ~ "Lithuania",
+      nc == "LU" ~ "Luxembourg",
+      nc == "LV" ~ "Latvia",
+      nc == "MK" ~ "North Macedonia",
+      nc == "MT" ~ "Malta",
+      nc == "PL" ~ "Poland",
+      nc == "RO" ~ "Romania",
+      nc == "RS" ~ "Serbia",
+      nc == "SE" ~ "Sweden",
+      nc == "SI" ~ "Slovenia",
+      nc == "SK" ~ "Slovakia",
+      nc == "TR" ~ "Turkey",
+      TRUE ~ NA_character_
+    )
+  )
+
+eu_data |>
+  distinct(nc, nc_name) |>
+  arrange(nc) |>
+  print(n = 29)
+```
