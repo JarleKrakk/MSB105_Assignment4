@@ -1,0 +1,23 @@
+---
+title: "Assignment 4 – Regional verdiskaping i EU"
+author: "Jarle Krakk"
+format: html
+lang: nb
+---
+
+```{r}
+#| label: setup
+#| message: false
+library(tidyverse)
+library(readxl)
+library(restatapi)
+library(DescTools)
+library(ggrepel)
+library(flextable)
+library(modelr)
+library(broom)
+library(sandwich)
+library(zoo)
+```
+
+------------------------------------------------------------------------
