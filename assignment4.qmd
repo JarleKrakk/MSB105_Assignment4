@@ -42,7 +42,6 @@ gdp_tabs <- toc_txt |>
 gdp_tabs
 ```
 
-
 ```{r}
 dsd_gdp <- restatapi::get_eurostat_dsd("nama_10r_3gdp")
 
@@ -50,7 +49,6 @@ dsd_gdp |>
   filter(concept %in% c("freq", "unit")) |>
   select(concept, code, name)
 ```
-
 
 ```{r}
 # Hent GDP-data på NUTS3-nivå for 2000–2024
@@ -75,7 +73,6 @@ dim(gdp)
 head(gdp)
 ```
 
-
 ```{r}
 # Fjern ufordelte ZZZ-regioner
 gdp <- gdp |>
@@ -83,7 +80,6 @@ gdp <- gdp |>
 
 dim(gdp)
 ```
-
 
 ```{r}
 gdp |>
@@ -95,7 +91,6 @@ gdp |>
     .groups = "drop"
   )
 ```
-
 
 ```{r}
 # Interpoler manglende GDP-verdier for Irland
@@ -118,7 +113,6 @@ gdp |>
   count(geo, name = "antall_aar")
 ```
 
-
 ```{r}
 gdp |>
   filter(str_starts(geo, "IE")) |>
@@ -128,7 +122,6 @@ gdp |>
     .groups = "drop"
   )
 ```
-
 
 ```{r}
 gdp |>
@@ -140,7 +133,6 @@ gdp |>
   ) |>
   filter(siste_aar < 2024)
 ```
-
 
 ```{r}
 # Ekstrapoler manglende GDP-verdier frem til 2024
@@ -180,7 +172,6 @@ gdp |>
   )
 ```
 
-
 ```{r}
 gdp |>
   filter(time == 2024) |>
@@ -196,7 +187,6 @@ Manglende GDP-verdier for irske NUTS3-regioner ble estimert ved lineær interpol
 
 For regioner som manglet GDP-data frem til 2024, ble de to siste tilgjengelige observasjonene brukt til å beregne en årlig vekstfaktor. Denne vekstfaktoren ble deretter benyttet til å ekstrapolere GDP frem til 2024. Metoden forutsetter at den siste observerte veksttakten fortsetter i perioden med manglende data. De ekstrapolerte verdiene er derfor estimater og ikke faktiske observasjoner.
 
-
 ```{r}
 gdp |>
   mutate(land = str_sub(geo, 1, 2)) |>
@@ -211,7 +201,6 @@ gdp |>
   print(n = 34)
 ```
 
-
 ## Oppgave 4 – Befolkningsdata
 
 ```{r}
@@ -221,7 +210,6 @@ dsd_pop |>
   filter(concept %in% c("freq", "unit")) |>
   select(concept, code, name)
 ```
-
 
 ```{r}
 # Hent befolkning på NUTS3-nivå, 2000–2024
@@ -244,7 +232,6 @@ dim(pop)
 head(pop)
 ```
 
-
 ```{r}
 pop |>
   group_by(geo) |>
@@ -261,7 +248,6 @@ pop |>
     mangler_2024 = sum(siste_aar < 2024)
   )
 ```
-
 
 ```{r}
 # Ekstrapoler befolkning til 2024
@@ -298,13 +284,11 @@ pop |>
   )
 ```
 
-
 ```{r}
 pop |>
   filter(time == 2024, is.na(pop_n3)) |>
   select(geo, time, pop_n3)
 ```
-
 
 ```{r}
 # Oppgave 4.3 – Slå sammen GDP og befolkning
@@ -314,7 +298,6 @@ gdp_pop <- gdp |>
 dim(gdp_pop)
 head(gdp_pop)
 ```
-
 
 ```{r}
 eu_data <- gdp_pop |>
@@ -327,7 +310,6 @@ eu_data <- gdp_pop |>
 dim(eu_data)
 ```
 
-
 ```{r}
 eu_data |>
   filter(time == 2024) |>
@@ -335,7 +317,6 @@ eu_data |>
   count(land, name = "antall_regioner") |>
   print(n = 29)
 ```
-
 
 ```{r}
 eu_data <- eu_data |>
@@ -353,7 +334,6 @@ eu_data <- eu_data |>
 dim(eu_data)
 ```
 
-
 ```{r}
 eu_data <- eu_data |>
   rename(n3 = geo) |>
@@ -366,7 +346,6 @@ eu_data <- eu_data |>
 head(eu_data)
 ```
 
-
 ```{r}
 eu_data <- eu_data |>
   mutate(
@@ -376,7 +355,6 @@ eu_data <- eu_data |>
 
 sum(is.na(eu_data$gdp_pc_n3))
 ```
-
 
 ```{r}
 eu_data |>
@@ -388,7 +366,6 @@ eu_data |>
   print(n = 29)
 ```
 
-
 ```{r}
 eu_data |>
   summarise(
@@ -397,7 +374,6 @@ eu_data |>
     manglende = sum(is.na(gdp_pc_n3))
   )
 ```
-
 
 ```{r}
 eu_data <- eu_data |>
@@ -440,4 +416,263 @@ eu_data |>
   distinct(nc, nc_name) |>
   arrange(nc) |>
   print(n = 29)
+```
+
+# Oppgave 5
+
+## 5.1 Gini-koeffisient for NUTS2
+
+Vi beregner Gini for hvert år ut fra `gdp_pc_n3` med `pop_n3` som vekter. `na.rm = TRUE` sørger for at regioner med manglende verdier utelates i stedet for at hele Gini-koeffisienten blir NA.
+
+## 5.2 Oppgave – Gini, antall regioner, BNP og befolkning på NUTS2-nivå
+
+```{r}
+#| label: gini-n2
+gini_n2 <- eu_data |>
+  group_by(n2, time, n1, nc, nc_name) |>
+  summarise(
+    gini_n2 = DescTools::Gini(gdp_pc_n3, weights = pop_n3, na.rm = TRUE),
+    pop_n2 = sum(pop_n3),
+    gdp_n2 = sum(gdp_n3),
+    gdp_pc_n2 = gdp_n2 / pop_n2,
+    num_reg_n2 = n(),
+    .groups = "drop"
+  )
+```
+
+## 5.3 Oppgave – Summary for NUTS2
+
+**i.**
+
+```{r}
+#| label: gini-n2-summary
+gini_n2 |>
+  select(gini_n2, num_reg_n2, pop_n2, gdp_n2, gdp_pc_n2) |>
+  summary()
+```
+
+**ii.** Minste Gini-koeffisient på NUTS2-nivå er `r round(min(gini_n2$gini_n2, na.rm = TRUE), 4)` og største er `r round(max(gini_n2$gini_n2, na.rm = TRUE), 4)`.
+
+**iii.** Vi har `r sum(is.na(gini_n2$gini_n2))` NA-verdier for `gini_n2`. Disse kommer hovedsakelig fra NUTS2-regioner med bare én NUTS3-region, der Gini ikke er definert (NaN).
+
+**iv.** Antall NUTS3-regioner i en NUTS2-region varierer fra `r min(gini_n2$num_reg_n2)` til `r max(gini_n2$num_reg_n2)`.
+
+## 5.4 Oppgave – Regioner med Gini under 0.001
+
+```{r}
+#| label: gini-n2-lav
+gini_lav <- gini_n2 |>
+  filter(gini_n2 < 0.001) |>
+  select(nc_name, n2, time, gini_n2, num_reg_n2) |>
+  arrange(gini_n2)
+
+gini_lav
+
+gini_lav |>
+  count(num_reg_n2)
+```
+
+Vi finner `r nrow(gini_lav)` observasjoner med Gini-koeffisient under 0.001: AT34 (Vorarlberg, Østerrike) i 2022, SK03 (Stredné Slovensko, Slovakia) i 2004, ITF2 (Molise, Italia) i 2005 og DK02 (Sjælland, Danmark) i 2019. To trekk går igjen. For det første består samtlige av bare `r unique(gini_lav$num_reg_n2)` NUTS3-regioner. For det andre er det fire ulike regioner i fire ulike år, og ingen av dem har så lav Gini mer enn ett enkelt år.
+
+Med bare to sub-regioner blir Gini svært følsom: Har de to regionene tilnærmet lik BNP per innbygger et gitt år, går Gini mot null. Siden ingen region har så lav verdi over tid, er dette trolig tilfeldige sammentreff der to regioner krysset hverandre i BNP per innbygger, heller enn et uttrykk for en varig jevn fordeling av verdiskapingen. Dette illustrerer at Gini er et svakt mål for regioner med få sub-regioner.
+
+## 5.5 Oppgave – Gini på NUTS1-nivå
+
+```{r}
+#| label: gini-n1
+gini_n1 <- eu_data |>
+  group_by(n1, time, nc, nc_name) |>
+  summarise(
+    gini_n1 = DescTools::Gini(gdp_pc_n3, weights = pop_n3, na.rm = TRUE),
+    pop_n1 = sum(pop_n3),
+    gdp_n1 = sum(gdp_n3),
+    gdp_pc_n1 = gdp_n1 / pop_n1,
+    num_reg_n1 = n(),
+    .groups = "drop"
+  )
+
+gini_n1 |>
+  select(gini_n1, num_reg_n1, gdp_n1, pop_n1, gdp_pc_n1) |>
+  summary() |>
+  print(width = 76)
+```
+
+Gini-koeffisienten på NUTS1-nivå spenner fra `r round(min(gini_n1$gini_n1, na.rm = TRUE), 3)` til `r round(max(gini_n1$gini_n1, na.rm = TRUE), 3)`, og antall NUTS3-regioner per NUTS1-region fra `r min(gini_n1$num_reg_n1)` til `r max(gini_n1$num_reg_n1)`.
+
+## 5.6 Oppgave – Gini på nasjonsnivå
+
+**i.**
+
+```{r}
+#| label: gini-nc
+gini_nc <- eu_data |>
+  group_by(nc, time, nc_name) |>
+  summarise(
+    gini_nc = DescTools::Gini(gdp_pc_n3, weights = pop_n3, na.rm = TRUE),
+    pop_nc = sum(pop_n3),
+    gdp_nc = sum(gdp_n3),
+    gdp_pc_nc = gdp_nc / pop_nc,
+    num_reg_nc = n(),
+    .groups = "drop"
+  )
+
+gini_nc |>
+  select(gini_nc, num_reg_nc, gdp_nc, pop_nc, gdp_pc_nc) |>
+  summary() |>
+  print(width = 80)
+```
+
+**ii.** Gini-koeffisienten på landnivå varierer fra `r round(min(gini_nc$gini_nc, na.rm = TRUE), 3)` til `r round(max(gini_nc$gini_nc, na.rm = TRUE), 3)`. Verdiskapingen er altså langt jevnere fordelt mellom NUTS3-regionene i noen land enn i andre.
+
+**iii.** Antall NUTS3-regioner per land varierer fra `r min(gini_nc$num_reg_nc)` (Kypros og Luxemburg) til `r max(gini_nc$num_reg_nc)` (Tyskland). Dette gjør Gini-tallene mindre sammenlignbare mellom land. Et land med mange små regioner vil normalt få høyere Gini enn et land med få, store regioner, selv om den underliggende geografiske ulikheten er den samme.
+
+# Oppgave 6
+
+## 6.1 Oppgave – Neste NUTS3-data
+
+```{r}
+#| label: nest-n3
+gini_n3_nest <- eu_data |>
+  group_by(nc_name, nc) |>
+  nest(.key = "NUTS3_data") |>
+  ungroup()
+```
+
+## 6.2 Oppgave – Neste NUTS2-data
+
+```{r}
+#| label: nest-n2
+gini_NUTS2_nest <- gini_n2 |>
+  group_by(nc_name, nc) |>
+  nest(.key = "NUTS2_data") |>
+  ungroup()
+```
+
+## 6.3 Oppgave – Neste NUTS1-data
+
+```{r}
+#| label: nest-n1
+gini_NUTS1_nest <- gini_n1 |>
+  group_by(nc_name, nc) |>
+  nest(.key = "NUTS1_data") |>
+  ungroup()
+```
+
+## 6.4 Oppgave – Neste data på nasjonsnivå
+
+```{r}
+#| label: nest-nc
+gini_NUTSc_nest <- gini_nc |>
+  group_by(nc_name, nc) |>
+  nest(.key = "NUTSc_data") |>
+  ungroup()
+```
+
+## 6.5 Oppgave – Gini for samtlige NUTS3-regioner (EU-nivå)
+
+```{r}
+#| label: gini-eu
+gini_NUTSeu_nest <- eu_data |>
+  group_by(time) |>
+  summarise(
+    gini_eu = DescTools::Gini(gdp_pc_n3, weights = pop_n3, na.rm = TRUE),
+    num_reg_eu = n(),
+    .groups = "drop"
+  )
+
+# Brukes i teksten i 6.7
+gini_eu_start <- gini_NUTSeu_nest |> slice_min(time)
+gini_eu_slutt <- gini_NUTSeu_nest |> slice_max(time)
+```
+
+## 6.6 Oppgave – Utviklingen i Gini for EU
+
+```{r}
+#| label: fig-gini-eu
+#| fig-cap: "Utviklingen i Gini-koeffisienten for NUTS3-regioner i EU i perioden 2000–2024."
+gini_NUTSeu_nest |>
+  ggplot(aes(x = time, y = gini_eu)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient"
+  ) +
+  theme_minimal()
+```
+
+## 6.7 Oppgave – Ser tiltaket ut til å virke?
+
+Gini-koeffisienten for samtlige NUTS3-regioner falt fra
+`r round(gini_eu_start$gini_eu, 3)` i `r gini_eu_start$time` til
+`r round(gini_eu_slutt$gini_eu, 3)` i `r gini_eu_slutt$time`
+(@fig-gini-eu). Verdiskapingen er altså blitt jevnere fordelt mellom
+regionene. Nesten hele fallet skjedde likevel i perioden 2001–2011, mens
+Gini lå tilnærmet flatt fra 2011 til 2021, altså også i programperioden
+2014–20 som sitatet viser til. Fallet etter 2021 bør tolkes forsiktig,
+siden 2024-verdiene for elleve land er ekstrapolert.
+
+Plottet gir derfor ikke grunnlag for å si at tiltaket virker. Den sterke
+utjevningen før 2011 sammenfaller med EU-utvidelsen i 2004 og 2007, og
+kan like gjerne skyldes høy vekst i de nye medlemslandene drevet av lave
+lønnskostnader og utenlandske investeringer. Stillstanden etter 2011
+sammenfaller med finans- og eurokrisen, som rammet Sør-Europa hardt. For
+å isolere effekten av strukturfondene måtte vi sammenlignet regioner like
+over og like under 75 %-grensen, slik som i et regression discontinuity
+design.
+
+## 6.8 Oppgave – Sett sammen det nestede datasettet
+
+```{r}
+#| label: nest-alle
+eu_data_nested <- gini_n3_nest |>
+  left_join(gini_NUTS2_nest, by = join_by(nc_name, nc)) |>
+  left_join(gini_NUTS1_nest, by = join_by(nc_name, nc)) |>
+  left_join(gini_NUTSc_nest, by = join_by(nc_name, nc))
+
+```
+
+# 7 Resultatet
+
+Det nestede datasettet har `r nrow(eu_data_nested)` rader, én per land,
+og kolonnene `r names(eu_data_nested)`. Hver av kolonnene
+`NUTS3_data`–`NUTSc_data` inneholder en tibble med dataene for landet på
+det aktuelle aggregeringsnivået.
+
+```{r}
+#| label: nested-struktur
+eu_data_nested |>
+  glimpse()
+```
+
+Ved å pakke ut `NUTSc_data` for Tyskland får vi Gini-koeffisienten
+(beregnet fra NUTS3-regionene) for hvert år:
+
+```{r}
+#| label: tbl-tyskland-nc
+#| tbl-cap: "Gini-koeffisient på nasjonsnivå for Tyskland (beregnet fra NUTS3-regioner)."
+eu_data_nested |>
+    filter(nc == "DE") |>
+  unnest(NUTSc_data) |>
+  select(time, gini_nc, num_reg_nc, pop_nc, gdp_pc_nc) |>
+  flextable() |>
+  colformat_double(j = "gini_nc", digits = 4) |>
+  colformat_double(j = c("pop_nc", "gdp_pc_nc"), digits = 0)
+```
+
+Tilsvarende for NUTS2-regionene i Frankrike. Vi viser 2024 for å holde
+tabellen oversiktlig:
+
+```{r}
+#| label: tbl-frankrike-n2
+#| tbl-cap: "Gini-koeffisienter for NUTS2-regionene i Frankrike i 2024."
+eu_data_nested |>
+    filter(nc == "FR") |>
+  unnest(NUTS2_data) |>
+  filter(time == 2024) |>
+  select(n2, gini_n2, num_reg_n2, gdp_pc_n2) |>
+  arrange(desc(gini_n2)) |>
+  flextable() |>
+  colformat_double(j = "gini_n2", digits = 4) |>
+  colformat_double(j = "gdp_pc_n2", digits = 0)
 ```
