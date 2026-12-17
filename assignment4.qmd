@@ -1,6 +1,6 @@
 ---
 title: "Assignment 4 – Regional verdiskaping i EU"
-author: "Jarle Krakk, Mats Lorentsen, Bruvik"
+author: "Jarle Krakk, Mats Lorentsen, Alexander Dalseth Bruvik"
 format: html
 lang: nb
 ---
@@ -676,3 +676,371 @@ eu_data_nested |>
   colformat_double(j = "gini_n2", digits = 4) |>
   colformat_double(j = "gdp_pc_n2", digits = 0)
 ```
+
+```{r}
+eu_data_nested |>
+  unnest(NUTSc_data) |>
+  ggplot(aes(
+    x = time,
+    y = gini_nc,
+    color = nc_name,
+    group = nc_name
+  )) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    title = "Utvikling i regional ulikhet 2000–2024",
+    x = "År",
+    y = "Gini-koeffisient",
+    color = "Land"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+eu_data_nested |>
+  unnest(NUTSc_data) |>
+  filter(time == 2024) |>
+  select(nc_name, gini_nc) |>
+  arrange(desc(gini_nc)) |>
+  flextable() |>
+  colformat_double(j = "gini_nc", digits = 3) |>
+  autofit()
+```
+
+```{r}
+gini_grupper <- eu_data_nested |>
+  unnest(NUTSc_data) |>
+  group_by(nc_name) |>
+  arrange(time, .by_group = TRUE) |>
+  summarise(
+    gini_start = first(gini_nc, na_rm = TRUE),
+    gini_slutt = last(gini_nc, na_rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    utvikling = case_when(
+      gini_slutt < gini_start ~ "Lavere Gini",
+      gini_slutt > gini_start ~ "Høyere Gini",
+      TRUE ~ "Uendret"
+    )
+  )
+
+gini_grupper |>
+  count(utvikling)
+```
+
+```{r}
+gini_plot <- eu_data_nested |>
+  unnest(NUTSc_data) |>
+  left_join(
+    gini_grupper |> select(nc_name, utvikling),
+    by = "nc_name"
+  )
+
+
+gini_plot |>
+  filter(utvikling == "Lavere Gini") |>
+  ggplot(aes(
+    x = time,
+    y = gini_nc,
+    color = nc_name,
+    group = nc_name
+  )) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    title = "Land med lavere regional ulikhet",
+    x = "År",
+    y = "Gini-koeffisient",
+    color = "Land"
+  ) +
+  theme_minimal()
+
+
+gini_plot |>
+  filter(utvikling == "Høyere Gini") |>
+  ggplot(aes(
+    x = time,
+    y = gini_nc,
+    color = nc_name,
+    group = nc_name
+  )) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    title = "Land med høyere regional ulikhet",
+    x = "År",
+    y = "Gini-koeffisient",
+    color = "Land"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS2_data) |>
+  filter(nc_name == "Ireland") |>
+  ggplot(aes(
+    x = time,
+    y = gini_n2,
+    color = n2,
+    group = n2
+  )) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    title = "Utvikling i regional ulikhet i Irland",
+    x = "År",
+    y = "Gini-koeffisient",
+    color = "NUTS2-region"
+  ) +
+  theme_minimal()
+```
+
+Vi ser at de regionale forskjellene i Irland har økt betydelig. Dette kan delvis henge sammen med at mange store internasjonale selskaper har etablert seg i landet. Selskapenes økonomiske aktivitet og bokføring bidrar til å øke Irlands BNP, uten at dette nødvendigvis betyr at befolkningen har blitt tilsvarende rikere. 
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS2_data) |>
+  filter(nc_name == "Spain") |>
+  ggplot(aes(
+    x = time,
+    y = gini_n2,
+    color = n2,
+    group = n2
+  )) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    title = "Utvikling i regional ulikhet i Spania",
+    x = "År",
+    y = "Gini-koeffisient",
+    color = "NUTS2-region"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS1_data) |>
+  filter(nc_name == "Spain") |>
+  filter(!is.na(gini_n1)) |>
+  ggplot(aes(
+    x = time,
+    y = gini_n1,
+    color = n1,
+    group = n1
+  )) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    title = "Utvikling i regional ulikhet i Spania (NUTS1)",
+    x = "År",
+    y = "Gini-koeffisient",
+    color = "NUTS1-region"
+  ) +
+  theme_minimal()
+```
+
+Det er vanskelig å finne noen tydelige fellestrekk mellom regionene som har hatt økt utjevning. Et mulig fellestrekk er at de ligger utenfor Spanias mest økonomisk utviklede områder. Det kan tenkes at mindre velstående områder innad i regionene har hatt en positiv utvikling, noe som kan ha bidratt til å redusere forskjellen. Alternativt at de mer velstående områdene har hatt en negativ utvikling som har redusert forksjellene. Dette kan vi imidlertid ikke fastslå ut fra figuren alene.
+
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS2_data) |>
+  filter(nc_name == "Germany") |>
+  filter(!is.na(gini_n2)) |>
+  ggplot(aes(
+    x = time,
+    y = gini_n2,
+    group = n2
+  )) +
+  geom_line(color = "black") +
+  labs(
+    title = "Utvikling i regional ulikhet i Tyskland (NUTS2)",
+    x = "År",
+    y = "Gini-koeffisient"
+  ) +
+  theme_minimal()
+
+```
+
+Utviklingen i Gini-koeffisienten for Tysklands NUTS2-regioner har vært forholdsvis stabil fra 2000 til 2024, mens de få større endringene vi ser virker å samsvare med covid-19 peioden. Selv om enkelte regioner har hatt en nedgang i ulikheten, har andre opplevd en økning. Noen få regioner har også gjennomgående betydelig høyere Gini-koeffisient enn resten. Figuren viser derfor ikke noen klar felles trend for de tyske regionene.
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS2_data) |>
+  filter(nc_name == "Germany",
+         time == 2024,
+         !is.na(gini_n2)) |>
+  select(n2, gini_n2) |>
+  arrange(desc(gini_n2)) |>
+  slice_head(n = 10) |>
+  flextable() |>
+  colformat_double(j = "gini_n2", digits = 4) |>
+  autofit()
+```
+
+De 3 regionene med størst forskjeller i verdiskapning er Braunschweig (DE91), Oberbayern (DE21) og Darmstadt (DE71). Disse ligger i ulike deler av Tyskland, henholdsvis nordlige Midt-Tyskland, sørøst og vestlige Midt-Tyskland. Både Braunschweig og Darmstadt har til tross for å være stor byer litt skuffende resultater i forballverden. Begge har de sist årene vært mest å se i 2. liga. Førstnevnte har til tross for en bundesliga tittel i 1966-67 ikke vært på øverste nivå siden 1980-tallet. Darmstadt derimot var oppe og prøvde seg mot de beste så nylig som i 2023-24.
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS1_data) |>
+  filter(nc_name == "Germany") |>
+  filter(!is.na(gini_n1)) |>
+  ggplot(aes(
+    x = time,
+    y = gini_n1,
+    color = n1,
+    group = n1
+  )) +
+  geom_line() +
+  labs(
+    title = "Utvikling i regional ulikhet i Tyskland (NUTS1)",
+    x = "År",
+    y = "Gini-koeffisient",
+    color = "NUTS1-region"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS1_data) |>
+  filter(nc_name == "Germany",
+         time == 2024) |>
+  select(n1, gini_n1, num_reg_n1) |>
+  arrange(desc(gini_n1)) |>
+  flextable() |>
+  colformat_double(j = "gini_n1", digits = 4) |>
+  autofit()
+```
+
+De tre øverste regionene fra 9.4 finner vi igjen i de 4 øverste regionene her som tyder på en viss korrelasjon.
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS1_data) |>
+  filter(nc_name == "France") |>
+  filter(!is.na(gini_n1)) |>
+  ggplot(aes(
+    x = time,
+    y = gini_n1,
+    color = n1,
+    group = n1
+  )) +
+  geom_line() +
+  labs(
+    title = "Utvikling i regional ulikhet i Frankrike (NUTS1)",
+    x = "År",
+    y = "Gini-koeffisient",
+    color = "NUTS1-region"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS1_data) |>
+  filter(nc_name == "France",
+         time == 2024,
+         !is.na(gini_n1)) |>
+  select(n1, gini_n1) |>
+  arrange(desc(gini_n1)) |>
+  slice_head(n = 6) |>
+  flextable() |>
+  colformat_double(j = "gini_n1", digits = 4) |>
+  autofit()
+```
+
+FR1 (Île-de-France) har klart høyest Gini-koeffisient. Regionen ligger i den nordlige delen av Frankrike og omfatter hovedstaden Paris og områdene rundt. Den høye Gini-koeffisienten viser at det er store forskjeller i verdiskapning per innbygger mellom NUTS3-regionene innenfor Île-de-France. For alle som har sett mye på Tour de France eller Paris-Nice er kanskje ikke dette overaskende da det er store forksjeller i velstand innad i Paris og at man veldig fort kommer ut i mer "landsbygd"-område utenfor byen.
+
+```{r}
+eu_data_nested |>
+  unnest(NUTS3_data) |>
+  filter(n1 == "FR1") |>
+  filter(!is.na(gdp_pc_n3)) |>
+  ggplot(aes(
+    x = time,
+    y = gdp_pc_n3,
+    color = n3,
+    group = n3
+  )) +
+  geom_line() +
+  labs(
+    title = "Utvikling i BNP per innbygger i Île-de-France",
+    x = "År",
+    y = "BNP per innbygger (PPS)",
+    color = "NUTS3-region"
+  ) +
+  theme_minimal()
+```
+Oppgaven nevner 6 soner, jeg får 8 fra datasett. Usikker hva som er feil her, men google backer 8 soner.
+```{r}
+eu_data_nested |>
+  unnest(NUTS3_data) |>
+  filter(n1 == "FR1",
+         time == 2024) |>
+  select(n3, gdp_pc_n3) |>
+  arrange(desc(gdp_pc_n3)) |>
+  flextable() |>
+  colformat_double(j = "gdp_pc_n3", digits = 0) |>
+  autofit()
+```
+
+Tabellen viser at FR101 og FR105 har betydelig høyere verdiskapning per innbygger enn de andre regionene i Île-de-France. Mens disse to ligger over 110 000 BNP per innbygger, ligger de øvrige regionene mellom omtrent 34 000 og 45 000. De store forskjellene bidrar til å forklare hvorfor FR1 har en så høy Gini-koeffisient.
+
+```{r}
+n3_data <- eu_data_nested |>
+  unnest(NUTS3_data) |>
+  select(nc_name, n2, n3, time, gdp_pc_n3)
+
+n2_data <- eu_data_nested |>
+  unnest(NUTS2_data) |>
+  select(nc_name, n2, time, gini_n2)
+```
+
+```{r}
+NUTS2_diff <- n3_data |>
+  left_join(n2_data, by = join_by(nc_name, n2, time)) |>
+  mutate(
+    diff_gdp_per_capita = c(NA, 100 * diff(gdp_pc_n3)),
+    diff_gini_nuts2 = c(NA, 100 * diff(gini_n2))
+  ) %>%
+  filter(complete.cases(.)) |>
+  group_by(nc_name, n2) |>
+  nest(.key = "NUTS2_diff")
+```
+
+```{r}
+NUTS2_diff <- NUTS2_diff |>
+  group_by(nc_name, n2) |>
+  mutate(
+    modell = map(
+      .x = NUTS2_diff,
+      .f = function(a_df) lm('diff_gini_nuts2 ~ diff_gdp_per_capita', data = a_df)
+    )
+  )
+```
+
+```{r}
+NUTS2_diff <- NUTS2_diff |>
+  group_by(nc_name, n2) |>
+  mutate(
+    mod_coeff = bind_rows(
+      map(
+        .x = modell,
+        .f = coef
+      )
+    )
+  )
+```
+
+```{r}
+NUTS2_diff <- NUTS2_diff |>
+  group_by(nc_name, n2) |>
+  mutate(
+    mod_sum = bind_rows(
+      map(
+        .x = modell,
+        .f = glance
+        )
+      )
+    )
+```
+
