@@ -1044,3 +1044,91 @@ NUTS2_diff <- NUTS2_diff |>
     )
 ```
 
+```{r}
+NUTS2_diff |>
+  unnest(mod_sum) |>
+  select(nc_name, n2, r.squared) |>
+  arrange(desc(r.squared)) |>
+  print(n = Inf)
+```
+Deloppgaven spør plutselig om NUTS1 sone, men resten av oppgaven forholder seg til NUTS2 så jeg antar at dette er en glipp i oppgaven og løser som om det fremdeles er NUTS2 man er interessert i. 
+TR72 (Kayseri, Sivas og Yozgat - Tyrkia) har høyest R^2.
+DEC0 (Saarland - Tyskland) har lavest R^2, interessant inneholder denne regionen NUTS3 sonen Saarbrücken. Fotballklubben her (1. FC Saarbrücken) var en av de oprinnelige Bundesliga lagene, og sammen med tidligere nevnte (Eintracht) Braunschweig og hittil ikke nevnte 1860 München utgjorde trioen av klubber jeg (Bruvik) og to kompiser brukte til vår felles save på football manager 2022. 
+
+```{r}
+NUTS2_diff |>
+  unnest(mod_coeff) |>
+  select(nc_name, n2, diff_gdp_per_capita) |>
+  arrange(desc(diff_gdp_per_capita)) |>
+  mutate(
+    diff_gdp_per_capita = format(
+      diff_gdp_per_capita,
+      scientific = FALSE,
+      digits = 8
+    )
+  ) |>
+  print(n = Inf)
+```
+
+BG42 (Yuzhen tsentralen - Bulgaria) har den høyeste regresjonskoeffisienten for diff_gdp_per_capita, mens TRC1 (Gaziantep, Adıyaman og Kilis - Tyrkia) har den laveste.
+
+```{r}
+NUTS2_diff |>
+  unnest(mod_sum) |>
+  ungroup() |>
+  summarise(
+    signifikante = sum(p.value < 0.05, na.rm = TRUE)
+  )
+```
+150 av 218
+
+```{r}
+NUTS2_diff |>
+  unnest(mod_coeff) |>
+  ungroup() |>
+  ggplot(aes(x = diff_gdp_per_capita)) +
+  geom_density(na.rm = TRUE) +
+  geom_vline(
+    xintercept = mean(
+      unnest(NUTS2_diff, mod_coeff)$diff_gdp_per_capita,
+      na.rm = TRUE
+    ),
+    color = "black",
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "Fordeling av regresjonskoeffisienter",
+    x = "Koeffisient for endring i BNP per innbygger",
+    y = "Tetthet"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+NUTS2_diff |>
+  unnest(mod_coeff) |>
+  ungroup() |>
+  summarise(
+    positive = sum(diff_gdp_per_capita > 0, na.rm = TRUE)
+  )
+```
+124 av 218
+
+```{r}
+NUTS2_diff |>
+  unnest(mod_coeff) |>
+  ungroup() |>
+  summarise(
+    mean = mean(diff_gdp_per_capita, na.rm = TRUE),
+    median = median(diff_gdp_per_capita, na.rm = TRUE)
+  )
+```
+
+```{r}
+NUTS2_diff |>
+  unnest(mod_coeff) |>
+  ungroup() |>
+  pull(diff_gdp_per_capita) |>
+  t.test(mu = 0, alternative = "greater")
+```
+T-testen gir en p-verdi på 0,00855. Vi kan derfor forkaste nullhypotesen på både 5 % og 1 % signifikansnivå, men ikke på 0,5 % nivå. Resultatet tyder på at den gjennomsnittlige regresjonskoeffisienten er signifikant større enn null.
